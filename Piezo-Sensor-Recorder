@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Piezo Sensor Recorder</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    body {
+      font-family: Arial;
+      text-align: center;
+      background: #111;
+      color: white;
+      padding: 20px;
+    }
+
+    button {
+      padding: 10px 20px;
+      margin: 10px;
+      font-size: 16px;
+      cursor: pointer;
+    }
+
+    input {
+      padding: 5px;
+      width: 80px;
+    }
+
+    canvas {
+      background: white;
+      margin-top: 20px;
+    }
+
+    #status {
+      margin-top: 10px;
+      font-weight: bold;
+    }
+  </style>
+</head>
+<body>
+
+<h2>Piezoelectric Sensor Data Recorder</h2>
+
+<button onclick="connectBluetooth()">Connect Bluetooth</button>
+<button onclick="downloadData()">Download CSV</button>
+<button onclick="clearData()">Clear Data</button>
+
+<br><br>
+Threshold:
+<input type="number" id="threshold" value="500">
+
+<div id="status">Disconnected</div>
+
+<canvas id="chart" width="600" height="300"></canvas>
+
+<script>
+let device;
+let characteristic;
+let storedData = [];
+let chart;
+let thresholdValue = 500;
+
+const ctx = document.getElementById('chart').getContext('2d');
+
+chart = new Chart(ctx, {
+  type: 'line',
+  data: {
+    labels: [],
+    datasets: [{
+      label: 'Piezo Value',
+      data: [],
+      borderColor: 'blue',
+      borderWidth: 1,
+      fill: false
+    }]
+  },
+  options: {
+    animation: false,
+    scales: {
+      y: { beginAtZero: true }
+    }
+  }
+});
+
+document.getElementById("threshold").addEventListener("input", function() {
+  thresholdValue = parseInt(this.value);
+});
+
+async function connectBluetooth() {
+  try {
+    device = await navigator.bluetooth.requestDevice({
+      acceptAllDevices: true,
+      optionalServices: ['0000ffe0-0000-1000-8000-00805f9b34fb']
+    });
+
+    const server = await device.gatt.connect();
+    const service = await server.getPrimaryService('0000ffe0-0000-1000-8000-00805f9b34fb');
+    characteristic = await service.getCharacteristic('0000ffe1-0000-1000-8000-00805f9b34fb');
+
+    await characteristic.startNotifications();
+    characteristic.addEventListener('characteristicvaluechanged', handleData);
+
+    document.getElementById("status").innerText = "Connected";
+  } catch (error) {
+    alert("Connection failed: " + error);
+  }
+}
+
+function handleData(event) {
+  let value = new TextDecoder().decode(event.target.value);
+  let sensorValue = parseInt(value.trim());
+
+  if (isNaN(sensorValue)) return;
+
+  let timestamp = new Date().toISOString();
+  storedData.push(timestamp + "," + sensorValue);
+  localStorage.setItem("piezoData", JSON.stringify(storedData));
+
+  updateChart(sensorValue);
+
+  if (sensorValue > thresholdValue) {
+    document.body.style.backgroundColor = "darkred";
+  } else {
+    document.body.style.backgroundColor = "#111";
+  }
+}
+
+function updateChart(value) {
+  if (chart.data.labels.length > 50) {
+    chart.data.labels.shift();
+    chart.data.datasets[0].data.shift();
+  }
+
+  chart.data.labels.push("");
+  chart.data.datasets[0].data.push(value);
+  chart.update();
+}
+
+function downloadData() {
+  let data = storedData.join("\n");
+  let blob = new Blob([data], { type: 'text/csv' });
+  let url = URL.createObjectURL(blob);
+
+  let a = document.createElement("a");
+  a.href = url;
+  a.download = "piezo_data.csv";
+  a.click();
+}
+
+function clearData() {
+  storedData = [];
+  localStorage.removeItem("piezoData");
+  chart.data.labels = [];
+  chart.data.datasets[0].data = [];
+  chart.update();
+}
+</script>
+
+</body>
+</html>
